@@ -135,4 +135,11 @@ test('authenticates the internal route and validates the operation before callin
   const accepted = await app.inject({ ...request, headers });
   assert.equal(accepted.statusCode, 200);
   assert.match(accepted.json().error, /absent du Discord communautaire/);
+  const initialAssignment = await app.inject({
+    ...request,
+    headers,
+    payload: { ...payload, fromClass: null },
+  });
+  assert.equal(initialAssignment.statusCode, 200);
+  assert.match(initialAssignment.json().error, /absent du Discord communautaire/);
 });

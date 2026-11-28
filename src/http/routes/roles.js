@@ -10,7 +10,7 @@ const classTransferStep = z
   .object({
     operationId: z.string().min(1),
     discordId: z.string().regex(/^\d{17,20}$/),
-    fromClass: z.enum(classes),
+    fromClass: z.enum(classes).nullable(),
     toClass: z.enum(classes),
     step: z.enum(['roles', ...classes, 'dm']),
   })
