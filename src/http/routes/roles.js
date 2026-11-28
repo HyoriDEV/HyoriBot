@@ -1,9 +1,35 @@
 import { authenticateBearer } from '../middleware/auth.js';
+import { z } from 'zod';
+import { runClassTransferStep } from '../../discord/services/classTransferService.js';
 import { SyncWhitelistClassSchema, SyncStaffRoleSchema } from '../schemas/routes.schema.js';
 import { roleSyncService } from '../../discord/services/roleSyncService.js';
 import { logger } from '../../logger/index.js';
+
+const classes = ['NOBLE', 'PAYSAN', 'PECHEUR', 'MINEUR', 'ERUDIT'];
+const classTransferStep = z
+  .object({
+    operationId: z.string().min(1),
+    discordId: z.string().regex(/^\d{17,20}$/),
+    fromClass: z.enum(classes),
+    toClass: z.enum(classes),
+    step: z.enum(['roles', ...classes, 'dm']),
+  })
+  .refine(input => input.fromClass !== input.toClass);
+
 export async function roleRoutes(fastify) {
   fastify.addHook('preHandler', authenticateBearer);
+  fastify.post('/roles/class-transfer', async (request, reply) => {
+    const parsed = classTransferStep.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ message: 'Passation Discord invalide.' });
+    const result = await runClassTransferStep(parsed.data);
+    if (!result.success) {
+      logger.warn(
+        { operationId: parsed.data.operationId, step: parsed.data.step, ...result },
+        'Échec de la passation Discord'
+      );
+    }
+    return result;
+  });
   fastify.post('/roles/whitelist-class', async (request, reply) => {
     const parseResult = SyncWhitelistClassSchema.safeParse(request.body);
     if (!parseResult.success) {
