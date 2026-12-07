@@ -14,11 +14,13 @@ export const AVAILABILITY_PREFIX = 'dispos:';
 
 const DAY_MS = 86_400_000;
 const REFRESH_DELAY_MS = 5000;
+const PRESENTATION_VERSION = 2;
+const ATLAS_PRIMARY_COLOR = 0xe9d15c;
 const STATUSES = {
-  yes: { label: 'Oui', emoji: '✅', style: ButtonStyle.Success },
-  likely: { label: 'Probablement', emoji: '🟨', style: ButtonStyle.Primary },
-  unlikely: { label: 'Probablement pas', emoji: '🟧', style: ButtonStyle.Secondary },
-  no: { label: 'Non', emoji: '❌', style: ButtonStyle.Danger },
+  yes: { label: 'Oui', emoji: '✅' },
+  likely: { label: 'Probablement', emoji: '🟨' },
+  unlikely: { label: 'Probablement pas', emoji: '🟧' },
+  no: { label: 'Non', emoji: '❌' },
 };
 const fullDate = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'long', timeZone: 'UTC' });
 const shortDate = new Intl.DateTimeFormat('fr-FR', {
@@ -47,6 +49,17 @@ function parsePollDate(value) {
   return date.getTime();
 }
 
+function formatShortDate(date) {
+  return shortDate
+    .formatToParts(new Date(date))
+    .map(({ type, value }) =>
+      type === 'weekday' || type === 'month'
+        ? value[0].toLocaleUpperCase('fr-FR') + value.slice(1)
+        : value
+    )
+    .join('');
+}
+
 function countStatuses(poll) {
   const totals = Object.fromEntries(
     poll.dates.map(date => [date, { yes: 0, likely: 0, unlikely: 0, no: 0 }])
@@ -64,32 +77,25 @@ function renderPollEmbed(poll) {
     const counts = Object.entries(STATUSES).map(
       ([key, status]) => `${status.emoji} ${totals[date][key]}`
     );
-    return `**${shortDate.format(new Date(date))}** · ${counts.join(' · ')}`;
+    return `**${formatShortDate(date)}** · ${counts.join(' · ')}`;
   });
   return new EmbedBuilder()
     .setTitle('Sondage de disponibilités')
-    .setDescription(
-      `**${period}**\nChoisis un statut, puis sélectionne les dates correspondantes.\n\n${lines.join('\n')}`
-    );
+    .setColor(ATLAS_PRIMARY_COLOR)
+    .setDescription(`**${period}**\n\n${lines.join('\n')}`);
 }
 
 function renderPollButtons() {
-  const buttons = Object.entries(STATUSES).map(([key, status]) =>
+  return new ActionRowBuilder().addComponents(
     new ButtonBuilder()
-      .setCustomId(`${AVAILABILITY_PREFIX}${key}`)
-      .setLabel(status.label)
-      .setEmoji(status.emoji)
-      .setStyle(status.style)
-  );
-  buttons.push(
+      .setCustomId(`${AVAILABILITY_PREFIX}edit`)
+      .setLabel('Indiquer mes disponibilités')
+      .setStyle(ButtonStyle.Secondary),
     new ButtonBuilder()
       .setCustomId(`${AVAILABILITY_PREFIX}mine`)
       .setLabel('Mes dispos')
-      .setEmoji('📋')
       .setStyle(ButtonStyle.Secondary)
   );
-
-  return new ActionRowBuilder().addComponents(buttons);
 }
 
 export async function publishPoll(channel, dates) {
@@ -100,6 +106,7 @@ export async function publishPoll(channel, dates) {
     responses: {},
     revision: 0,
     publishedRevision: 0,
+    presentationVersion: PRESENTATION_VERSION,
   };
   const message = await channel.send({
     embeds: [renderPollEmbed(poll)],
@@ -153,6 +160,12 @@ function csvCell(value) {
   return `"${escaped.replaceAll('"', '""')}"`;
 }
 
+function needsRefresh(poll) {
+  return (
+    poll.revision !== poll.publishedRevision || poll.presentationVersion !== PRESENTATION_VERSION
+  );
+}
+
 function scheduleRefresh(client, pollId) {
   const existing = refreshes.get(pollId);
   if (existing) {
@@ -167,11 +180,15 @@ function scheduleRefresh(client, pollId) {
     try {
       const { polls } = await availabilityPollsStore.read();
       const poll = polls[pollId];
-      if (poll && poll.revision !== poll.publishedRevision) {
+      if (poll && needsRefresh(poll)) {
         const channel = await client.channels.fetch(poll.channelId);
-        await channel.messages.edit(pollId, { embeds: [renderPollEmbed(poll)] });
+        await channel.messages.edit(pollId, {
+          embeds: [renderPollEmbed(poll)],
+          components: [renderPollButtons()],
+        });
         await availabilityPollsStore.update(data => {
           data.polls[pollId].publishedRevision = poll.revision;
+          data.polls[pollId].presentationVersion = PRESENTATION_VERSION;
           return data;
         });
       }
@@ -187,12 +204,49 @@ function scheduleRefresh(client, pollId) {
 export async function resumeAvailabilityRefreshes(client) {
   const { polls } = await availabilityPollsStore.read();
   for (const [pollId, poll] of Object.entries(polls)) {
-    if (poll.revision !== poll.publishedRevision) scheduleRefresh(client, pollId);
+    if (needsRefresh(poll)) scheduleRefresh(client, pollId);
   }
 }
 
 function isPollInChannel(poll, interaction) {
   return poll && poll.guildId === interaction.guildId && poll.channelId === interaction.channelId;
+}
+
+function renderStatusMenu(pollId, selectedStatus) {
+  const select = new StringSelectMenuBuilder()
+    .setCustomId(`${AVAILABILITY_PREFIX}status:${pollId}`)
+    .setPlaceholder('Choisis un statut')
+    .addOptions(
+      Object.entries(STATUSES).map(([value, { label }]) => ({
+        value,
+        label,
+        default: value === selectedStatus,
+      }))
+    );
+  return new ActionRowBuilder().addComponents(select);
+}
+
+function renderDateSelection(pollId, poll, status, response) {
+  const answers = response?.answers ?? {};
+  const revision = response?.revision ?? '0';
+  const select = new StringSelectMenuBuilder()
+    .setCustomId(`${AVAILABILITY_PREFIX}select:${pollId}:${status}:${revision}`)
+    .setPlaceholder('Sélectionne les dates')
+    .setMinValues(0)
+    .setMaxValues(poll.dates.length)
+    .addOptions(
+      poll.dates.map(date => ({
+        label: formatShortDate(date),
+        description: `Actuel · ${STATUSES[answers[date]]?.label ?? 'Non renseigné'}`,
+        value: date,
+        default: answers[date] === status,
+      }))
+    );
+
+  return {
+    content: `**${STATUSES[status].label}**\nCoche les dates à associer à ce statut. Décoche une date pour retirer cette réponse.`,
+    components: [renderStatusMenu(pollId, status), new ActionRowBuilder().addComponents(select)],
+  };
 }
 
 export async function handleAvailabilityInteraction(interaction) {
@@ -207,53 +261,61 @@ export async function handleAvailabilityInteraction(interaction) {
     }
 
     const response = poll.responses[interaction.user.id];
-    const answers = response?.answers ?? {};
+    if (status === 'edit') {
+      return interaction.editReply({
+        content: 'Quel statut veux-tu renseigner ?',
+        components: [renderStatusMenu(pollId)],
+      });
+    }
+
     if (status === 'mine') {
       const lines = poll.dates.map(date => {
-        const answer = STATUSES[answers[date]];
+        const answer = STATUSES[response?.answers[date]];
         const label = answer ? `${answer.emoji} ${answer.label}` : 'Non renseigné';
-        return `**${shortDate.format(new Date(date))}** · ${label}`;
+        return `**${formatShortDate(date)}** · ${label}`;
       });
       return interaction.editReply(`**Mes dispos**\n${lines.join('\n')}`);
     }
     if (!Object.hasOwn(STATUSES, status))
       return interaction.editReply('Ce statut est introuvable.');
 
-    const revision = response?.revision ?? '0';
-    const select = new StringSelectMenuBuilder()
-      .setCustomId(`${AVAILABILITY_PREFIX}select:${pollId}:${status}:${revision}`)
-      .setPlaceholder('Sélectionne les dates')
-      .setMinValues(0)
-      .setMaxValues(poll.dates.length)
-      .addOptions(
-        poll.dates.map(date => ({
-          label: shortDate.format(new Date(date)),
-          description: `Actuel · ${STATUSES[answers[date]]?.label ?? 'Non renseigné'}`,
-          value: date,
-          default: answers[date] === status,
-        }))
-      );
-
-    return interaction.editReply({
-      content: `**${STATUSES[status].emoji} ${STATUSES[status].label}**\nCoche les dates à associer à ce statut. Décoche une date pour retirer cette réponse.`,
-      components: [new ActionRowBuilder().addComponents(select)],
-    });
+    return interaction.editReply(renderDateSelection(pollId, poll, status, response));
   }
 
   if (interaction.isStringSelectMenu()) {
     await interaction.deferUpdate();
-    const [, action, pollId, status, revision] = interaction.customId.split(':');
-    if (action !== 'select' || !/^\d{17,20}$/.test(pollId) || !Object.hasOwn(STATUSES, status)) {
+    const [, action, pollId, dateStatus, revision] = interaction.customId.split(':');
+    const status = action === 'status' ? interaction.values[0] : dateStatus;
+    if (
+      !/^\d{17,20}$/.test(pollId) ||
+      !Object.hasOwn(STATUSES, status) ||
+      !['status', 'select'].includes(action)
+    ) {
       return interaction.editReply({
         content: 'Ce menu de disponibilités est invalide.',
         components: [],
       });
     }
 
+    if (action === 'status') {
+      const { polls } = await availabilityPollsStore.read();
+      const poll = polls[pollId];
+      if (!isPollInChannel(poll, interaction)) {
+        return interaction.editReply({
+          content: 'Ce sondage de disponibilités est introuvable.',
+          components: [],
+        });
+      }
+      return interaction.editReply(
+        renderDateSelection(pollId, poll, status, poll.responses[interaction.user.id])
+      );
+    }
+
     const selected = new Set(interaction.values);
     const userId = interaction.user.id;
     let content = 'Ce sondage de disponibilités est introuvable.';
     let changed = false;
+    let saved = false;
 
     await availabilityPollsStore.update(data => {
       const poll = data.polls[pollId];
@@ -290,10 +352,11 @@ export async function handleAvailabilityInteraction(interaction) {
       content = changed
         ? '✅ Disponibilités mises à jour.'
         : 'Tes disponibilités sont déjà à jour.';
+      saved = true;
       return data;
     });
 
     if (changed) scheduleRefresh(interaction.client, pollId);
-    return interaction.editReply({ content, components: [] });
+    return interaction.editReply({ content, components: saved ? [renderStatusMenu(pollId)] : [] });
   }
 }
