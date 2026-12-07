@@ -14,7 +14,7 @@ export const AVAILABILITY_PREFIX = 'dispos:';
 
 const DAY_MS = 86_400_000;
 const REFRESH_DELAY_MS = 5000;
-const PRESENTATION_VERSION = 4;
+const PRESENTATION_VERSION = 5;
 const ATLAS_PRIMARY_COLOR = 0xe9d15c;
 const STATUSES = {
   yes: { label: 'Oui', emoji: '✅' },
@@ -77,7 +77,7 @@ function renderPollEmbed(poll) {
   const dateWidth = Math.max(...dateLabels.map(label => label.length));
   const lines = poll.dates.map((date, index) => {
     const counts = Object.entries(STATUSES).map(
-      ([key, status]) => `${status.emoji} ${totals[date][key]}`
+      ([key, status]) => `${status.emoji} \`${String(totals[date][key]).padStart(2, '0')}\``
     );
     const label = dateLabels[index].padEnd(dateWidth, '\u00A0');
     return `\`${label}\` · ${counts.join(' · ')}`;
