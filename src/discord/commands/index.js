@@ -14,6 +14,8 @@ import { clearwarnsCommand } from './clearwarns.js';
 import { userinfoCommand } from './userinfo.js';
 import { serverinfoCommand } from './serverinfo.js';
 import { helpCommand } from './help.js';
+import { availabilitySetupCommand, availabilityExportCommand } from './availability.js';
+import { GuildRegistry } from '../services/guildRegistry.js';
 
 import timeoutCommand from '../../commands/moderation/timeout.js';
 import untimeoutCommand from '../../commands/moderation/untimeout.js';
@@ -67,7 +69,14 @@ export const allSlashCommands = [
   configtempbanCommand,
   setupVocalCommand,
   cmdsCommand,
+  availabilitySetupCommand,
+  availabilityExportCommand,
 ];
+
+export function getSlashCommandsForGuild(guildId) {
+  if (GuildRegistry.isCommunityGuild(guildId)) return allSlashCommands;
+  return allSlashCommands.filter(command => !command.communityOnly);
+}
 
 export const slashCommandsMap = new Map();
 allSlashCommands.forEach(cmd => {

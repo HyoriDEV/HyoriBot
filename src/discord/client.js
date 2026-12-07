@@ -11,7 +11,8 @@ import { handleGuildMemberRemove } from './listeners/guildMemberRemove.js';
 import { handleGuildMemberUpdate } from './listeners/guildMemberUpdate.js';
 import { DeepAuditLogger } from './listeners/deepAuditLogger.js';
 import { GuildRegistry } from './services/guildRegistry.js';
-import { allSlashCommands } from './commands/index.js';
+import { allSlashCommands, getSlashCommandsForGuild } from './commands/index.js';
+import { resumeAvailabilityRefreshes } from './services/availabilityPollService.js';
 
 export class DiscordBotClient {
   constructor() {
@@ -46,6 +47,9 @@ export class DiscordBotClient {
       );
       this.syncAndCleanCommands(readyClient).catch(err => {
         logger.warn({ error: err.message }, 'Erreur lors de la synchronisation des commandes');
+      });
+      resumeAvailabilityRefreshes(readyClient).catch(error => {
+        logger.warn({ error }, 'Impossible de reprendre le rafraîchissement des sondages');
       });
     });
     this.client.on(Events.InteractionCreate, async interaction => {
@@ -127,15 +131,16 @@ export class DiscordBotClient {
   async syncAndCleanCommands(readyClient) {
     try {
       logger.info('Vérification et synchronisation des commandes sur les serveurs autorisés...');
-      const validNames = new Set(allSlashCommands.map(c => c.data.name));
-      const commandsData = allSlashCommands.map(c => c.data.toJSON());
+      const globalNames = new Set(
+        allSlashCommands.filter(c => !c.communityOnly).map(c => c.data.name)
+      );
 
       // 1. Purge des commandes globales obsolètes
       if (readyClient.application) {
         const globalCmds = await readyClient.application.commands.fetch().catch(() => null);
         if (globalCmds && globalCmds.size > 0) {
           for (const [id, cmd] of globalCmds) {
-            if (!validNames.has(cmd.name)) {
+            if (!globalNames.has(cmd.name)) {
               logger.info(
                 { command: cmd.name },
                 "Suppression automatique d'une commande globale obsolète"
@@ -150,6 +155,10 @@ export class DiscordBotClient {
       for (const [guildId, guild] of readyClient.guilds.cache) {
         try {
           if (GuildRegistry.isPlayerGuild(guildId)) {
+            const commandsData = getSlashCommandsForGuild(guildId).map(command =>
+              command.data.toJSON()
+            );
+            const validNames = new Set(commandsData.map(command => command.name));
             const guildCmds = await guild.commands.fetch().catch(() => null);
             if (guildCmds && guildCmds.size > 0) {
               for (const [id, cmd] of guildCmds) {

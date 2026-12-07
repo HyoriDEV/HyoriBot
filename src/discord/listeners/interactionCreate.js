@@ -1,7 +1,12 @@
+import { MessageFlags } from 'discord.js';
 import { slashCommandsMap } from '../commands/index.js';
 import { PermissionService } from '../../services/permissionService.js';
 import { tempVoiceService } from '../../services/tempVoiceService.js';
 import { GuildRegistry } from '../services/guildRegistry.js';
+import {
+  AVAILABILITY_PREFIX,
+  handleAvailabilityInteraction,
+} from '../services/availabilityPollService.js';
 import { logger } from '../../logger/index.js';
 
 export async function handleInteractionCreate(interaction) {
@@ -14,6 +19,21 @@ export async function handleInteractionCreate(interaction) {
   // Les interactions (commandes, boutons, modales) sont autorisées sur les 6 serveurs joueurs
   if (interaction.guildId && !GuildRegistry.isPlayerGuild(interaction.guildId)) {
     return;
+  }
+
+  if (interaction.customId?.startsWith(AVAILABILITY_PREFIX)) {
+    if (!GuildRegistry.isCommunityGuild(interaction.guildId)) return;
+    try {
+      return await handleAvailabilityInteraction(interaction);
+    } catch (error) {
+      logger.error({ error }, 'Erreur lors du traitement du sondage de disponibilités');
+      const content =
+        'Le sondage est temporairement indisponible. Réessaie depuis le message du sondage.';
+      if (interaction.replied || interaction.deferred) {
+        return interaction.editReply({ content, components: [] }).catch(() => null);
+      }
+      return interaction.reply({ content, flags: MessageFlags.Ephemeral }).catch(() => null);
+    }
   }
 
   // Gestionnaires des interactions vocales temporaires (Boutons, Modales, Menus déroulants)
