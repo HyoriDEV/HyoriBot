@@ -14,15 +14,21 @@ export class JsonStore {
     this.filePath = path.resolve(filePath);
     this.defaultData = defaultData;
     this.queue = Promise.resolve();
-    this.initialized = false;
+    this.initialization = null;
   }
 
   /**
    * Assure l'existence du dossier parent et du fichier JSON.
    */
   async init() {
-    if (this.initialized) return;
+    this.initialization ??= this.ensureFile().catch(error => {
+      this.initialization = null;
+      throw error;
+    });
+    await this.initialization;
+  }
 
+  async ensureFile() {
     const dir = path.dirname(this.filePath);
     if (!fs.existsSync(dir)) {
       await fs.promises.mkdir(dir, { recursive: true });
@@ -31,8 +37,6 @@ export class JsonStore {
     if (!fs.existsSync(this.filePath)) {
       await this.writeRaw(this.defaultData);
     }
-
-    this.initialized = true;
   }
 
   /**
@@ -60,13 +64,9 @@ export class JsonStore {
   async write(data) {
     await this.init();
     // Enchaînement dans la queue FIFO pour garantir la séquence
-    this.queue = this.queue
-      .then(() => this.writeRaw(data))
-      .catch(err => {
-        // Préserve la chaîne même en cas d'erreur
-        throw err;
-      });
-    return this.queue;
+    const operation = this.queue.then(() => this.writeRaw(data));
+    this.queue = operation.catch(() => {});
+    return operation;
   }
 
   /**
@@ -76,15 +76,14 @@ export class JsonStore {
    */
   async update(updater) {
     await this.init();
-    let result;
-    this.queue = this.queue.then(async () => {
+    const operation = this.queue.then(async () => {
       const current = await this.read();
       const updated = await updater(current);
       await this.writeRaw(updated);
-      result = updated;
+      return updated;
     });
-    await this.queue;
-    return result;
+    this.queue = operation.catch(() => {});
+    return operation;
   }
 
   /**

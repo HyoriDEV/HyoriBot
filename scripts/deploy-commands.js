@@ -1,6 +1,6 @@
 import { REST, Routes } from 'discord.js';
 import dotenv from 'dotenv';
-import { allSlashCommands } from '../src/discord/commands/index.js';
+import { getSlashCommandsForGuild } from '../src/discord/commands/index.js';
 import { GuildRegistry } from '../src/discord/services/guildRegistry.js';
 
 dotenv.config();
@@ -13,13 +13,10 @@ if (!token) {
   process.exit(1);
 }
 
-const commandsData = allSlashCommands.map(cmd => cmd.data.toJSON());
 const rest = new REST({ version: '10' }).setToken(token);
 
 async function deploy() {
-  console.log(
-    `🚀 Nettoyage et déploiement de ${commandsData.length} commandes Slash officielles...`
-  );
+  console.log('🚀 Nettoyage et déploiement des commandes Slash officielles...');
 
   // 1. Purge des commandes globales pour supprimer les commandes résiduelles
   if (clientId) {
@@ -42,6 +39,7 @@ async function deploy() {
   for (const gId of targetGuilds) {
     try {
       console.log(`📌 Déploiement instantané sur le serveur joueur : ${gId}...`);
+      const commandsData = getSlashCommandsForGuild(gId).map(command => command.data.toJSON());
       const data = await rest.put(Routes.applicationGuildCommands(clientId, gId), {
         body: commandsData,
       });

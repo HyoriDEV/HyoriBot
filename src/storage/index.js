@@ -74,4 +74,9 @@ export const permissionsStore = new JsonStore(path.join(DATA_DIR, 'permissions.j
   commands: {},
 });
 
+export const availabilityPollsStore = new JsonStore(path.join(DATA_DIR, 'availabilityPolls.json'), {
+  version: 1,
+  polls: {},
+});
+
 export { DATA_DIR };

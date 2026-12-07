@@ -52,6 +52,8 @@ export const DEFAULT_COMMAND_LEVELS = {
   spl: 2,
   'setperm-cmds': 3,
   'setup-logs': 3,
+  'dispos-setup': 3,
+  'dispos-export': 3,
   'config-logs': 3,
   'config-welcome': 3,
   configtempban: 3,

@@ -1,6 +1,6 @@
 import { REST, Routes } from 'discord.js';
 import dotenv from 'dotenv';
-import { allSlashCommands } from '../src/discord/commands/index.js';
+import { getSlashCommandsForGuild } from '../src/discord/commands/index.js';
 import { GuildRegistry } from '../src/discord/services/guildRegistry.js';
 
 dotenv.config();
@@ -14,8 +14,6 @@ if (!token) {
 }
 
 const rest = new REST({ version: '10' }).setToken(token);
-const validCommandNames = new Set(allSlashCommands.map(c => c.data.name));
-const commandsData = allSlashCommands.map(c => c.data.toJSON());
 
 async function cleanAllCommands() {
   console.log('🧹 ──────────────────────────────────────────────────────────');
@@ -61,6 +59,10 @@ async function cleanAllCommands() {
     console.log(`\n   📌 Serveur : ${guild.name} (${guild.id})`);
     try {
       if (GuildRegistry.isPlayerGuild(guild.id)) {
+        const commandsData = getSlashCommandsForGuild(guild.id).map(command =>
+          command.data.toJSON()
+        );
+        const validCommandNames = new Set(commandsData.map(command => command.name));
         // Serveurs Joueurs (Hyori RP + 5 villages) : synchronisation des commandes officielles
         const existingCmds = await rest.get(Routes.applicationGuildCommands(clientId, guild.id));
         const oldCmds = existingCmds.filter(c => !validCommandNames.has(c.name));
