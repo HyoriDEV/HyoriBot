@@ -144,7 +144,7 @@ test('handles private votes, stale menus, exports, and pending tally edits throu
   const buttons = published[0].components[0].toJSON().components;
   assert.deepEqual(
     buttons.map(button => button.label),
-    ['Indiquer mes disponibilités', 'Mes dispos']
+    ['Indiquer mes dispos', 'Voir mes dispos']
   );
   assert.ok(buttons.every(button => button.style === ButtonStyle.Secondary && !button.emoji));
 
@@ -170,7 +170,7 @@ test('handles private votes, stale menus, exports, and pending tally edits throu
       })
     );
   const menu = async (label, user) => {
-    const prompt = await pressButton('Indiquer mes disponibilités', user);
+    const prompt = await pressButton('Indiquer mes dispos', user);
     const statusSelect = prompt.components[0].toJSON().components[0];
     assert.deepEqual(
       statusSelect.options.map(option => option.label),
@@ -203,7 +203,7 @@ test('handles private votes, stale menus, exports, and pending tally edits throu
   assert.match((await vote(checkedMenu, [])).content, /ont changé/);
   assert.match((await vote(await menu('Oui'), [])).content, /mises à jour/);
   assert.match(
-    await pressButton('Mes dispos'),
+    await pressButton('Voir mes dispos'),
     /Sam\. 19 Déc\..*Non renseigné\n.*Dim\. 20 Déc\..*❌ Non/
   );
 
@@ -245,7 +245,7 @@ test('handles private votes, stale menus, exports, and pending tally edits throu
     poll.responses[alice.id] = { username: alice.tag, answers: { '2027-01-01': 'yes' } };
     poll.revision++;
     poll.publishedRevision = poll.revision;
-    delete poll.presentationVersion;
+    poll.presentationVersion = 2;
     return data;
   });
   await resumeAvailabilityRefreshes(client);
@@ -254,7 +254,7 @@ test('handles private votes, stale menus, exports, and pending tally edits throu
     const { polls } = await availabilityPollsStore.read();
     if (
       Object.values(polls).every(
-        poll => poll.publishedRevision === poll.revision && poll.presentationVersion === 2
+        poll => poll.publishedRevision === poll.revision && poll.presentationVersion === 3
       )
     )
       break;
@@ -271,7 +271,7 @@ test('handles private votes, stale menus, exports, and pending tally edits throu
   assert.deepEqual(upgraded.buttons, buttons);
   const { polls } = await availabilityPollsStore.read();
   assert.ok(Object.values(polls).every(poll => poll.publishedRevision === poll.revision));
-  assert.equal(polls[secondMessageId].presentationVersion, 2);
+  assert.equal(polls[secondMessageId].presentationVersion, 3);
 });
 
 test('serializes the first updates to a JSON store and recovers after a failed transaction', async () => {

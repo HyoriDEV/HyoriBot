@@ -14,7 +14,7 @@ export const AVAILABILITY_PREFIX = 'dispos:';
 
 const DAY_MS = 86_400_000;
 const REFRESH_DELAY_MS = 5000;
-const PRESENTATION_VERSION = 2;
+const PRESENTATION_VERSION = 3;
 const ATLAS_PRIMARY_COLOR = 0xe9d15c;
 const STATUSES = {
   yes: { label: 'Oui', emoji: '✅' },
@@ -89,11 +89,11 @@ function renderPollButtons() {
   return new ActionRowBuilder().addComponents(
     new ButtonBuilder()
       .setCustomId(`${AVAILABILITY_PREFIX}edit`)
-      .setLabel('Indiquer mes disponibilités')
+      .setLabel('Indiquer mes dispos')
       .setStyle(ButtonStyle.Secondary),
     new ButtonBuilder()
       .setCustomId(`${AVAILABILITY_PREFIX}mine`)
-      .setLabel('Mes dispos')
+      .setLabel('Voir mes dispos')
       .setStyle(ButtonStyle.Secondary)
   );
 }
