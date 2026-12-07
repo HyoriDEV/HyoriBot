@@ -14,7 +14,7 @@ export const AVAILABILITY_PREFIX = 'dispos:';
 
 const DAY_MS = 86_400_000;
 const REFRESH_DELAY_MS = 5000;
-const PRESENTATION_VERSION = 3;
+const PRESENTATION_VERSION = 4;
 const ATLAS_PRIMARY_COLOR = 0xe9d15c;
 const STATUSES = {
   yes: { label: 'Oui', emoji: '✅' },
@@ -73,11 +73,14 @@ function countStatuses(poll) {
 function renderPollEmbed(poll) {
   const totals = countStatuses(poll);
   const period = `${fullDate.format(new Date(poll.dates[0]))} – ${fullDate.format(new Date(poll.dates.at(-1)))}`;
-  const lines = poll.dates.map(date => {
+  const dateLabels = poll.dates.map(formatShortDate);
+  const dateWidth = Math.max(...dateLabels.map(label => label.length));
+  const lines = poll.dates.map((date, index) => {
     const counts = Object.entries(STATUSES).map(
       ([key, status]) => `${status.emoji} ${totals[date][key]}`
     );
-    return `**${formatShortDate(date)}** · ${counts.join(' · ')}`;
+    const label = dateLabels[index].padEnd(dateWidth, '\u00A0');
+    return `\`${label}\` · ${counts.join(' · ')}`;
   });
   return new EmbedBuilder()
     .setTitle('Sondage de disponibilités')
