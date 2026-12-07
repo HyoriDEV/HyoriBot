@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import { MessageFlags, PermissionFlagsBits, PermissionsBitField } from 'discord.js';
+import { ButtonStyle, MessageFlags, PermissionFlagsBits, PermissionsBitField } from 'discord.js';
 
 const dataDir = await mkdtemp(path.join(tmpdir(), 'hyori-availability-'));
 process.env.DATA_DIR = dataDir;
@@ -113,7 +113,11 @@ test('handles private votes, stale menus, exports, and pending tally edits throu
     },
     messages: {
       async edit(id, payload) {
-        edited.push({ id, description: payload.embeds[0].toJSON().description });
+        edited.push({
+          id,
+          embed: payload.embeds[0].toJSON(),
+          buttons: payload.components[0].toJSON().components,
+        });
       },
     },
   };
@@ -132,14 +136,17 @@ test('handles private votes, stale menus, exports, and pending tally edits throu
   assert.match(validation.content, /Renseigne les deux dates/);
   await handleInteractionCreate(setup);
   assert.equal(setup.deferredPayload.flags, MessageFlags.Ephemeral);
-  const initial = published[0].embeds[0].toJSON().description;
-  assert.match(initial, /19 décembre 2026 – 3 janvier 2027/);
-  assert.match(initial, /19 déc\..*✅ 0 · 🟨 0 · 🟧 0 · ❌ 0/);
+  const initial = published[0].embeds[0].toJSON();
+  assert.equal(initial.color, 0xe9d15c);
+  assert.match(initial.description, /19 décembre 2026 – 3 janvier 2027/);
+  assert.match(initial.description, /Sam\. 19 Déc\..*✅ 0 · 🟨 0 · 🟧 0 · ❌ 0/);
+  assert.doesNotMatch(initial.description, /Choisis un statut/);
   const buttons = published[0].components[0].toJSON().components;
   assert.deepEqual(
     buttons.map(button => button.label),
-    ['Oui', 'Probablement', 'Probablement pas', 'Non', 'Mes dispos']
+    ['Indiquer mes disponibilités', 'Mes dispos']
   );
+  assert.ok(buttons.every(button => button.style === ButtonStyle.Secondary && !button.emoji));
 
   const pressButton = async (label, user = alice) => {
     const mock = interaction({
@@ -152,8 +159,6 @@ test('handles private votes, stale menus, exports, and pending tally edits throu
     assert.equal(mock.deferredPayload.flags, MessageFlags.Ephemeral);
     return payload;
   };
-  const menu = async (label, user) =>
-    (await pressButton(label, user)).components[0].toJSON().components[0];
   const vote = (select, values, user = alice) =>
     handleInteractionCreate(
       interaction({
@@ -164,6 +169,20 @@ test('handles private votes, stale menus, exports, and pending tally edits throu
         isStringSelectMenu: () => true,
       })
     );
+  const menu = async (label, user) => {
+    const prompt = await pressButton('Indiquer mes disponibilités', user);
+    const statusSelect = prompt.components[0].toJSON().components[0];
+    assert.deepEqual(
+      statusSelect.options.map(option => option.label),
+      ['Oui', 'Probablement', 'Probablement pas', 'Non']
+    );
+    const selection = await vote(
+      statusSelect,
+      [statusSelect.options.find(option => option.label === label).value],
+      user
+    );
+    return selection.components[1].toJSON().components[0];
+  };
 
   const [yesMenu, likelyMenu] = await Promise.all([menu('Oui'), menu('Probablement', bob)]);
   assert.equal(yesMenu.min_values, 0);
@@ -183,7 +202,10 @@ test('handles private votes, stale menus, exports, and pending tally edits throu
   await vote(noMenu, ['2026-12-20']);
   assert.match((await vote(checkedMenu, [])).content, /ont changé/);
   assert.match((await vote(await menu('Oui'), [])).content, /mises à jour/);
-  assert.match(await pressButton('Mes dispos'), /19 déc\..*Non renseigné\n.*20 déc\..*❌ Non/);
+  assert.match(
+    await pressButton('Mes dispos'),
+    /Sam\. 19 Déc\..*Non renseigné\n.*Dim\. 20 Déc\..*❌ Non/
+  );
 
   const forbidden = await runCommand(
     slashCommand(
@@ -217,28 +239,39 @@ test('handles private votes, stale menus, exports, and pending tally edits throu
   assert.match(csv, /"'=HYPERLINK\(""test"",""Bob""\)","Probablement",/);
   assert.match(csv, /"Total Oui par jour",(0,){16}0\r\n/);
 
-  // Simule un sondage dont les réponses ont été sauvegardées juste avant un arrêt du bot.
+  // Simule un sondage existant dont les compteurs sont déjà à jour.
   await availabilityPollsStore.update(data => {
     const poll = data.polls[secondMessageId];
     poll.responses[alice.id] = { username: alice.tag, answers: { '2027-01-01': 'yes' } };
     poll.revision++;
+    poll.publishedRevision = poll.revision;
+    delete poll.presentationVersion;
     return data;
   });
   await resumeAvailabilityRefreshes(client);
 
   for (let attempt = 0; attempt < 75; attempt++) {
     const { polls } = await availabilityPollsStore.read();
-    if (Object.values(polls).every(poll => poll.publishedRevision === poll.revision)) break;
+    if (
+      Object.values(polls).every(
+        poll => poll.publishedRevision === poll.revision && poll.presentationVersion === 2
+      )
+    )
+      break;
     await delay(100);
   }
   assert.equal(edited.length, 2);
   assert.match(
-    edited.find(edit => edit.id === messageId).description,
-    /19 déc\..*✅ 0 · 🟨 1 · 🟧 0 · ❌ 0/
+    edited.find(edit => edit.id === messageId).embed.description,
+    /19 Déc\..*✅ 0 · 🟨 1 · 🟧 0 · ❌ 0/
   );
-  assert.match(edited.find(edit => edit.id === secondMessageId).description, /1 janv\..*✅ 1/);
+  const upgraded = edited.find(edit => edit.id === secondMessageId);
+  assert.match(upgraded.embed.description, /1 Janv\..*✅ 1/);
+  assert.equal(upgraded.embed.color, initial.color);
+  assert.deepEqual(upgraded.buttons, buttons);
   const { polls } = await availabilityPollsStore.read();
   assert.ok(Object.values(polls).every(poll => poll.publishedRevision === poll.revision));
+  assert.equal(polls[secondMessageId].presentationVersion, 2);
 });
 
 test('serializes the first updates to a JSON store and recovers after a failed transaction', async () => {
