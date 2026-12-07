@@ -139,7 +139,7 @@ test('handles private votes, stale menus, exports, and pending tally edits throu
   const initial = published[0].embeds[0].toJSON();
   assert.equal(initial.color, 0xe9d15c);
   assert.match(initial.description, /19 décembre 2026 – 3 janvier 2027/);
-  assert.match(initial.description, /Sam\. 19 Déc\..*✅ 0 · 🟨 0 · 🟧 0 · ❌ 0/);
+  assert.match(initial.description, /Sam\. 19 Déc\..*✅ `00` · 🟨 `00` · 🟧 `00` · ❌ `00`/);
   const dateColumns = initial.description.split('\n').slice(2);
   assert.equal(dateColumns.length, 16);
   assert.ok(dateColumns.every(line => line.startsWith('`')));
@@ -246,10 +246,12 @@ test('handles private votes, stale menus, exports, and pending tally edits throu
   // Simule un sondage existant dont les compteurs sont déjà à jour.
   await availabilityPollsStore.update(data => {
     const poll = data.polls[secondMessageId];
-    poll.responses[alice.id] = { username: alice.tag, answers: { '2027-01-01': 'yes' } };
+    for (let index = 0; index < 99; index++) {
+      poll.responses[index] = { username: `joueur${index}`, answers: { '2027-01-01': 'yes' } };
+    }
     poll.revision++;
     poll.publishedRevision = poll.revision;
-    poll.presentationVersion = 3;
+    poll.presentationVersion = 4;
     return data;
   });
   await resumeAvailabilityRefreshes(client);
@@ -258,7 +260,7 @@ test('handles private votes, stale menus, exports, and pending tally edits throu
     const { polls } = await availabilityPollsStore.read();
     if (
       Object.values(polls).every(
-        poll => poll.publishedRevision === poll.revision && poll.presentationVersion === 4
+        poll => poll.publishedRevision === poll.revision && poll.presentationVersion === 5
       )
     )
       break;
@@ -267,15 +269,15 @@ test('handles private votes, stale menus, exports, and pending tally edits throu
   assert.equal(edited.length, 2);
   assert.match(
     edited.find(edit => edit.id === messageId).embed.description,
-    /19 Déc\..*✅ 0 · 🟨 1 · 🟧 0 · ❌ 0/
+    /19 Déc\..*✅ `00` · 🟨 `01` · 🟧 `00` · ❌ `00`/
   );
   const upgraded = edited.find(edit => edit.id === secondMessageId);
-  assert.match(upgraded.embed.description, /1 Janv\..*✅ 1/);
+  assert.match(upgraded.embed.description, /1 Janv\..*✅ `99`/);
   assert.equal(upgraded.embed.color, initial.color);
   assert.deepEqual(upgraded.buttons, buttons);
   const { polls } = await availabilityPollsStore.read();
   assert.ok(Object.values(polls).every(poll => poll.publishedRevision === poll.revision));
-  assert.equal(polls[secondMessageId].presentationVersion, 4);
+  assert.equal(polls[secondMessageId].presentationVersion, 5);
 });
 
 test('serializes the first updates to a JSON store and recovers after a failed transaction', async () => {
