@@ -140,6 +140,10 @@ test('handles private votes, stale menus, exports, and pending tally edits throu
   assert.equal(initial.color, 0xe9d15c);
   assert.match(initial.description, /19 décembre 2026 – 3 janvier 2027/);
   assert.match(initial.description, /Sam\. 19 Déc\..*✅ 0 · 🟨 0 · 🟧 0 · ❌ 0/);
+  const dateColumns = initial.description.split('\n').slice(2);
+  assert.equal(dateColumns.length, 16);
+  assert.ok(dateColumns.every(line => line.startsWith('`')));
+  assert.equal(new Set(dateColumns.map(line => line.indexOf('` · '))).size, 1);
   assert.doesNotMatch(initial.description, /Choisis un statut/);
   const buttons = published[0].components[0].toJSON().components;
   assert.deepEqual(
@@ -245,7 +249,7 @@ test('handles private votes, stale menus, exports, and pending tally edits throu
     poll.responses[alice.id] = { username: alice.tag, answers: { '2027-01-01': 'yes' } };
     poll.revision++;
     poll.publishedRevision = poll.revision;
-    poll.presentationVersion = 2;
+    poll.presentationVersion = 3;
     return data;
   });
   await resumeAvailabilityRefreshes(client);
@@ -254,7 +258,7 @@ test('handles private votes, stale menus, exports, and pending tally edits throu
     const { polls } = await availabilityPollsStore.read();
     if (
       Object.values(polls).every(
-        poll => poll.publishedRevision === poll.revision && poll.presentationVersion === 3
+        poll => poll.publishedRevision === poll.revision && poll.presentationVersion === 4
       )
     )
       break;
@@ -271,7 +275,7 @@ test('handles private votes, stale menus, exports, and pending tally edits throu
   assert.deepEqual(upgraded.buttons, buttons);
   const { polls } = await availabilityPollsStore.read();
   assert.ok(Object.values(polls).every(poll => poll.publishedRevision === poll.revision));
-  assert.equal(polls[secondMessageId].presentationVersion, 3);
+  assert.equal(polls[secondMessageId].presentationVersion, 4);
 });
 
 test('serializes the first updates to a JSON store and recovers after a failed transaction', async () => {
